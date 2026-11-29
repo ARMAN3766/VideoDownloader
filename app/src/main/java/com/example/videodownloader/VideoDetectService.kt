@@ -6,26 +6,31 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
 import android.widget.Toast
+import kotlin.math.abs
 
 class VideoDetectService : AccessibilityService() {
 
     private var wm: WindowManager? = null
     private var bubble: ImageButton? = null
+    private val handler = Handler(Looper.getMainLooper())
 
-    // class-name hints inside the screen
-    private val videoKeywords = listOf(
-        "videoview", "playerview", "exoplayer", "surfaceview",
-        "textureview", "player", "video", "youtube", "webview"
-    )
+    // class names that clearly mean a video player is on screen
+    private val videoKeywords = listOf("videoview", "playerview", "exoplayer")
 
-    // apps where videos are normally watched: the button is shown there without guessing
+    // apps where videos are watched: the button shows there while a video is playing
     private val knownApps = setOf(
         "com.google.android.youtube", "com.instagram.android", "com.facebook.katana",
         "com.facebook.lite", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
@@ -52,7 +57,9 @@ class VideoDetectService : AccessibilityService() {
                 if (pkg == packageName) { hideBubble(); return }
                 if (pkg == "com.android.systemui") return
                 val all = getSharedPreferences("vd", Context.MODE_PRIVATE).getBoolean("bubble_all", false)
-                if (all || pkg in knownApps || findVideoNode(root)) showBubble() else hideBubble()
+                val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val playing = pkg in knownApps && audio.isMusicActive
+                if (all || playing || findVideoNode(root)) showBubble() else hideBubble()
             }
         }
     }
@@ -71,26 +78,86 @@ class VideoDetectService : AccessibilityService() {
         if (bubble != null) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         this.wm = wm
+        val p = getSharedPreferences("vd", Context.MODE_PRIVATE)
+        val dm = resources.displayMetrics
+        val size = 150
+
         val btn = ImageButton(this).apply {
             setImageResource(android.R.drawable.stat_sys_download_done)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#7C4DFF"))
             }
-            setOnClickListener { openGrabber() }
         }
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else
             @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         val lp = WindowManager.LayoutParams(
-            150, 150, type,
+            size, size, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            x = 24
+            gravity = Gravity.TOP or Gravity.START
+            x = p.getInt("bubble_x", dm.widthPixels - size - 24).coerceIn(0, dm.widthPixels - size)
+            y = p.getInt("bubble_y", dm.heightPixels / 2).coerceIn(0, dm.heightPixels - size)
         }
+
+        // short tap = download; press and hold, then drag = move the button
+        btn.setOnTouchListener(object : View.OnTouchListener {
+            var startX = 0f
+            var startY = 0f
+            var origX = 0
+            var origY = 0
+            var dragging = false
+            var moved = false
+            var pending: Runnable? = null
+
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = e.rawX
+                        startY = e.rawY
+                        origX = lp.x
+                        origY = lp.y
+                        dragging = false
+                        moved = false
+                        val r = Runnable {
+                            dragging = true
+                            v.alpha = 0.6f
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        }
+                        pending = r
+                        handler.postDelayed(r, 350)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (e.rawX - startX).toInt()
+                        val dy = (e.rawY - startY).toInt()
+                        if (!dragging && (abs(dx) > 20 || abs(dy) > 20)) {
+                            pending?.let { handler.removeCallbacks(it) }
+                            moved = true
+                        }
+                        if (dragging) {
+                            lp.x = (origX + dx).coerceIn(0, dm.widthPixels - size)
+                            lp.y = (origY + dy).coerceIn(0, dm.heightPixels - size)
+                            runCatching { wm.updateViewLayout(v, lp) }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        pending?.let { handler.removeCallbacks(it) }
+                        v.alpha = 1f
+                        if (dragging) {
+                            p.edit().putInt("bubble_x", lp.x).putInt("bubble_y", lp.y).apply()
+                        } else if (!moved && e.actionMasked == MotionEvent.ACTION_UP) {
+                            openGrabber()
+                        }
+                        dragging = false
+                    }
+                }
+                return true
+            }
+        })
+
         runCatching { wm.addView(btn, lp) }
         bubble = btn
     }

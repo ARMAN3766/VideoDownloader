@@ -55,10 +55,16 @@ class ClipGrabActivity : Activity() {
         }
 
         DownloadManager.init(app)
-        if (DownloadManager.isDuplicate(url)) {
-            Toast.makeText(app, "এই লিংক আগে থেকেই আছে (Downloads এ দেখো)", Toast.LENGTH_LONG).show()
+        // only block a link that is being downloaded right now; finished, failed or cancelled ones download again
+        val running = DownloadManager.tasks.any {
+            it.url == url && (it.status == DlStatus.WAITING || it.status == DlStatus.DOWNLOADING || it.status == DlStatus.PAUSED)
+        }
+        if (running) {
+            Toast.makeText(app, "এই ভিডিও ইতিমধ্যে ডাউনলোড হচ্ছে বা কিউতে আছে (Downloads এ দেখো)", Toast.LENGTH_LONG).show()
             return
         }
+        DownloadManager.tasks.filter { it.url == url }.forEach { DownloadManager.remove(it.id) }
+
         val folder = (p.getString("folder", "VideoDownloader") ?: "VideoDownloader").ifBlank { "VideoDownloader" }
         DownloadManager.enqueue(
             url, p.getInt("default_quality", 720), p.getBoolean("default_audio", false),
