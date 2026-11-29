@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import android.widget.Toast
 import kotlin.math.abs
@@ -42,6 +43,10 @@ class VideoDetectService : AccessibilityService() {
         "com.UCMobile.intl"
     )
 
+    // words on the app's own Share button and on the "Copy link" option of its share sheet
+    private val shareWords = listOf("share", "শেয়ার")
+    private val copyWords = listOf("copy link", "copy", "লিংক কপি", "কপি লিংক", "কপি")
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Toast.makeText(this, "Floating download button চালু হয়েছে", Toast.LENGTH_SHORT).show()
@@ -64,7 +69,7 @@ class VideoDetectService : AccessibilityService() {
         }
     }
 
-    private fun findVideoNode(node: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+    private fun findVideoNode(node: AccessibilityNodeInfo): Boolean {
         val cls = node.className?.toString()?.lowercase() ?: ""
         if (videoKeywords.any { cls.contains(it) }) return true
         for (i in 0 until node.childCount) {
@@ -72,6 +77,26 @@ class VideoDetectService : AccessibilityService() {
             if (findVideoNode(child)) return true
         }
         return false
+    }
+
+    /** Finds a short-labelled clickable control (or the clickable parent of the label). */
+    private fun findClickable(node: AccessibilityNodeInfo, words: List<String>, maxLen: Int): AccessibilityNodeInfo? {
+        val label = ((node.contentDescription?.toString() ?: "") + " " + (node.text?.toString() ?: "")).lowercase().trim()
+        if (label.isNotEmpty() && label.length <= maxLen && words.any { label.contains(it) }) {
+            var n: AccessibilityNodeInfo? = node
+            var hops = 0
+            while (n != null && hops < 6) {
+                if (n.isClickable) return n
+                n = n.parent
+                hops++
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findClickable(child, words, maxLen)
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun showBubble() {
@@ -149,7 +174,7 @@ class VideoDetectService : AccessibilityService() {
                         if (dragging) {
                             p.edit().putInt("bubble_x", lp.x).putInt("bubble_y", lp.y).apply()
                         } else if (!moved && e.actionMasked == MotionEvent.ACTION_UP) {
-                            openGrabber()
+                            autoCopyLink()
                         }
                         dragging = false
                     }
@@ -165,6 +190,39 @@ class VideoDetectService : AccessibilityService() {
     private fun hideBubble() {
         bubble?.let { runCatching { wm?.removeViewImmediate(it) } }
         bubble = null
+    }
+
+    /**
+     * Takes the link of the video that is on screen: presses the app's own Share button, then its
+     * "Copy link" option, and then reads the copied link. If the app has no such buttons that can
+     * be found, it falls back to whatever link was copied by hand.
+     */
+    private fun autoCopyLink() {
+        val root = rootInActiveWindow
+        val share = if (root != null) findClickable(root, shareWords, 40) else null
+        if (share == null) {
+            openGrabber()
+            return
+        }
+        Toast.makeText(this, "ভিডিওর লিংক নেওয়া হচ্ছে...", Toast.LENGTH_SHORT).show()
+        share.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        var tries = 0
+        val poll = object : Runnable {
+            override fun run() {
+                tries++
+                val r = rootInActiveWindow
+                val copy = if (r != null) findClickable(r, copyWords, 30) else null
+                if (copy != null) {
+                    copy.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    handler.postDelayed({ openGrabber() }, 500)
+                } else if (tries < 10) {
+                    handler.postDelayed(this, 350)
+                } else {
+                    openGrabber()
+                }
+            }
+        }
+        handler.postDelayed(poll, 500)
     }
 
     /** The clipboard can only be read by a focused window, so hand over to the invisible grabber screen. */

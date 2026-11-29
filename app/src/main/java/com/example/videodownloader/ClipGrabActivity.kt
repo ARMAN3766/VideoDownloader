@@ -39,12 +39,23 @@ class ClipGrabActivity : Activity() {
         val url = raw?.let { Regex("https?://\\S+").find(it)?.value }?.trim()
 
         if (url.isNullOrBlank()) {
-            Toast.makeText(app, "আগে ভিডিওর Share → Copy link করো, তারপর এই বাটনে চাপো", Toast.LENGTH_LONG).show()
+            Toast.makeText(app, "লিংক পাওয়া যায়নি। ভিডিওর Share → Copy link করে আবার বাটনে চাপো", Toast.LENGTH_LONG).show()
             return
         }
         val p = app.getSharedPreferences("vd", Context.MODE_PRIVATE)
 
+        // the clipboard still holds the video that was grabbed last time: do not silently download it again
+        if (url == p.getString("last_grab_url", "")) {
+            Toast.makeText(
+                app,
+                "এটা আগের ভিডিওর লিংক। এখন যেটা দেখছো তার Share → Copy link করে আবার বাটনে চাপো",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
         if (isImageUrl(url)) {
+            p.edit().putString("last_grab_url", url).apply()
             Toast.makeText(app, "ছবি ডাউনলোড হচ্ছে...", Toast.LENGTH_SHORT).show()
             val handler = Handler(Looper.getMainLooper())
             Thread {
@@ -70,6 +81,7 @@ class ClipGrabActivity : Activity() {
             url, p.getInt("default_quality", 720), p.getBoolean("default_audio", false),
             p.getBoolean("priv_default", false), "", null, folder
         )
+        p.edit().putString("last_grab_url", url).apply()
         Toast.makeText(app, "ডাউনলোড কিউতে যোগ হয়েছে", Toast.LENGTH_SHORT).show()
     }
 }
