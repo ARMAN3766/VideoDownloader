@@ -23,18 +23,40 @@ class VideoDetectService : AccessibilityService() {
     private var bubble: ImageButton? = null
     private val main = Handler(Looper.getMainLooper())
 
+    // class-name hints inside the screen
     private val videoKeywords = listOf(
         "videoview", "playerview", "exoplayer", "surfaceview",
         "textureview", "player", "video", "youtube", "webview"
     )
+
+    // apps where videos are normally watched: the button is shown there without guessing
+    private val knownApps = setOf(
+        "com.google.android.youtube", "com.instagram.android", "com.facebook.katana",
+        "com.facebook.lite", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+        "com.twitter.android", "com.pinterest", "com.snapchat.android",
+        "com.reddit.frontpage", "org.telegram.messenger", "com.whatsapp",
+        "com.vimeo.android.videoapp", "com.dailymotion.dailymotion",
+        "com.android.chrome", "org.mozilla.firefox", "com.brave.browser",
+        "com.microsoft.emmx", "com.opera.browser", "com.sec.android.app.sbrowser",
+        "com.UCMobile.intl"
+    )
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Toast.makeText(this, "Floating download button চালু হয়েছে", Toast.LENGTH_SHORT).show()
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (!Settings.canDrawOverlays(this)) { hideBubble(); return }
-                val root = rootInActiveWindow ?: run { hideBubble(); return }
-                if (findVideoNode(root)) showBubble() else hideBubble()
+                val root = rootInActiveWindow ?: return
+                val pkg = root.packageName?.toString() ?: return
+                if (pkg == packageName) { hideBubble(); return }
+                if (pkg == "com.android.systemui") return
+                val all = getSharedPreferences("vd", Context.MODE_PRIVATE).getBoolean("bubble_all", false)
+                if (all || pkg in knownApps || findVideoNode(root)) showBubble() else hideBubble()
             }
         }
     }

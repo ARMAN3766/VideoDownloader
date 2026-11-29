@@ -26,7 +26,13 @@ fun SettingsTab(prefs: SharedPreferences) {
     var folder by remember { mutableStateOf(prefs.getString("folder", "VideoDownloader") ?: "VideoDownloader") }
     var defQuality by remember { mutableStateOf(prefs.getInt("default_quality", 720)) }
     var defAudio by remember { mutableStateOf(prefs.getBoolean("default_audio", false)) }
-    val overlayOk = Settings.canDrawOverlays(ctx)
+    var bubbleAll by remember { mutableStateOf(prefs.getBoolean("bubble_all", false)) }
+    val tick = Auto.tick
+    val overlayOk = remember(tick) { Settings.canDrawOverlays(ctx) }
+    val a11yOk = remember(tick) {
+        (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+            .contains(ctx.packageName + "/")
+    }
 
     Column(
         modifier = Modifier
@@ -74,10 +80,17 @@ fun SettingsTab(prefs: SharedPreferences) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Floating download button", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "যেকোনো অ্যাপে ভিডিও দেখলে পাশে ডাউনলোড বাটন দেখাবে। ভিডিওর Share → Copy link করে বাটনে চাপলে অ্যাপ না খুলেই ডাউনলোড কিউতে যোগ হবে (ছবির লিংক হলে ছবি ডাউনলোড হবে)। তিনটি ধাপ লাগবে: নিচের দুটি বাটনে অনুমতি দিন।",
+                    "গোল বেগুনি বাটনটি ভিডিও দেখার অ্যাপে (YouTube, Facebook, Instagram, TikTok, X, Pinterest, ব্রাউজার) স্ক্রিনের ডান পাশে দেখাবে। ভিডিওর Share → Copy link করে বাটনে চাপলে অ্যাপ না খুলেই ডাউনলোড কিউতে যোগ হবে (ছবির লিংক হলে ছবি ডাউনলোড হবে)। দুটি অনুমতি লাগবে, নিচের স্ট্যাটাস দেখে নিন।",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Text(if (overlayOk) "স্ক্রিনের ওপর দেখানোর অনুমতি: চালু আছে" else "স্ক্রিনের ওপর দেখানোর অনুমতি: বন্ধ", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    (if (overlayOk) "✅ " else "❌ ") + "Display over other apps: " + (if (overlayOk) "ON" else "OFF"),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    (if (a11yOk) "✅ " else "❌ ") + "Accessibility service: " + (if (a11yOk) "ON" else "OFF"),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 OutlinedButton(onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)))
                 }, modifier = Modifier.fillMaxWidth()) { Text("1. Allow display over other apps") }
@@ -85,9 +98,16 @@ fun SettingsTab(prefs: SharedPreferences) {
                     ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }, modifier = Modifier.fillMaxWidth()) { Text("2. Turn on Accessibility service") }
                 Text(
-                    "Android 13+ এ সাইডলোড করা অ্যাপে Accessibility সাময়িক বন্ধ থাকতে পারে: Settings › Apps › Video Downloader › তিন ডট → Allow restricted settings।",
+                    "Accessibility তালিকায় সামনে Video Downloader খুঁজে চালু করুন (হয়তো Installed apps বা Downloaded apps এর ভেতরে)। Android 13+ এ সাইডলোড করা অ্যাপে এটা বন্ধ থাকলে: ফোনের Settings › Apps › Video Downloader › তিন ডট › Allow restricted settings। চালু হলে \"Floating download button চালু হয়েছে\" বার্তা আসবে।",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("সব অ্যাপে বাটন দেখাও", modifier = Modifier.weight(1f))
+                    Switch(checked = bubbleAll, onCheckedChange = { v ->
+                        bubbleAll = v
+                        prefs.edit().putBoolean("bubble_all", v).apply()
+                    })
+                }
             }
         }
 

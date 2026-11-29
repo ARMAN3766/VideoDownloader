@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 // কোনো লিংক বাইরে থেকে এলে এখানে জমা হয়
 object Auto {
     var url by mutableStateOf<String?>(null)
+    // bumped every time the app comes to the front, so permission status lines refresh
+    var tick by mutableStateOf(0)
 }
 
 class MainActivity : ComponentActivity() {
@@ -53,6 +55,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Auto.tick++
     }
 
     override fun onNewIntent(intent: Intent) {
