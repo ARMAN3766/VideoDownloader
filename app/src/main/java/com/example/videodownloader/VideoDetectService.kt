@@ -1,15 +1,12 @@
 package com.example.videodownloader
 
 import android.accessibilityservice.AccessibilityService
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
@@ -21,7 +18,6 @@ class VideoDetectService : AccessibilityService() {
 
     private var wm: WindowManager? = null
     private var bubble: ImageButton? = null
-    private val main = Handler(Looper.getMainLooper())
 
     // class-name hints inside the screen
     private val videoKeywords = listOf(
@@ -81,7 +77,7 @@ class VideoDetectService : AccessibilityService() {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#7C4DFF"))
             }
-            setOnClickListener { grabFromClipboard() }
+            setOnClickListener { openGrabber() }
         }
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -104,39 +100,16 @@ class VideoDetectService : AccessibilityService() {
         bubble = null
     }
 
-    /** Copied link -> straight into the download queue (or image download), app is not opened. */
-    private fun grabFromClipboard() {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip: ClipData? = cm.primaryClip
-        val url = (if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null)?.trim()
-
-        if (url.isNullOrBlank() || !url.startsWith("http")) {
-            Toast.makeText(this, "আগে ভিডিওর লিংক কপি করো, তারপর বাটনে ট্যাপ করো", Toast.LENGTH_LONG).show()
-            return
+    /** The clipboard can only be read by a focused window, so hand over to the invisible grabber screen. */
+    private fun openGrabber() {
+        try {
+            startActivity(
+                Intent(this, ClipGrabActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "বাটন কাজ করেনি: " + (e.message ?: "").take(80), Toast.LENGTH_LONG).show()
         }
-        val app = applicationContext
-        val p = app.getSharedPreferences("vd", Context.MODE_PRIVATE)
-
-        if (isImageUrl(url)) {
-            Toast.makeText(this, "ছবি ডাউনলোড হচ্ছে...", Toast.LENGTH_SHORT).show()
-            Thread {
-                val m = try { downloadImage(app, url) } catch (e: Exception) { "ছবি ডাউনলোড ব্যর্থ" }
-                main.post { Toast.makeText(app, m, Toast.LENGTH_LONG).show() }
-            }.start()
-            return
-        }
-
-        DownloadManager.init(app)
-        if (DownloadManager.isDuplicate(url)) {
-            Toast.makeText(this, "এই লিংক আগে থেকেই আছে (Downloads এ দেখো)", Toast.LENGTH_LONG).show()
-            return
-        }
-        val folder = (p.getString("folder", "VideoDownloader") ?: "VideoDownloader").ifBlank { "VideoDownloader" }
-        DownloadManager.enqueue(
-            url, p.getInt("default_quality", 720), p.getBoolean("default_audio", false),
-            p.getBoolean("priv_default", false), "", null, folder
-        )
-        Toast.makeText(this, "ডাউনলোড কিউতে যোগ হয়েছে", Toast.LENGTH_SHORT).show()
     }
 
     override fun onInterrupt() { hideBubble() }
