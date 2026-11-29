@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.os.Build
@@ -44,7 +45,7 @@ class VideoDetectService : AccessibilityService() {
     )
 
     // words on the app's own Share button, on our own entry in its share sheet, and on "Copy link"
-    private val shareWords = listOf("share", "শেয়ার")
+    private val shareWords = listOf("share", "শেয়ার", "শেইর")
     private val mineWords = listOf("video downloader")
     private val copyWords = listOf("copy link", "copy", "লিংক কপি", "কপি লিংক", "কপি")
 
@@ -82,7 +83,11 @@ class VideoDetectService : AccessibilityService() {
 
     /** Finds a short-labelled clickable control (or the clickable parent of the label). */
     private fun findClickable(node: AccessibilityNodeInfo, words: List<String>, maxLen: Int): AccessibilityNodeInfo? {
-        val label = ((node.contentDescription?.toString() ?: "") + " " + (node.text?.toString() ?: "")).lowercase().trim()
+        val label = (
+            (node.contentDescription?.toString() ?: "") + " " +
+                (node.text?.toString() ?: "") + " " +
+                (node.viewIdResourceName ?: "")
+            ).lowercase().trim()
         if (label.isNotEmpty() && label.length <= maxLen && words.any { label.contains(it) }) {
             var n: AccessibilityNodeInfo? = node
             var hops = 0
@@ -98,6 +103,34 @@ class VideoDetectService : AccessibilityService() {
             if (found != null) return found
         }
         return null
+    }
+
+    /** Lists what is on the screen so a missing button can be diagnosed (Settings > copy screen info). */
+    private fun dumpScreen(root: AccessibilityNodeInfo?) {
+        val sb = StringBuilder()
+        fun walk(n: AccessibilityNodeInfo, d: Int) {
+            if (sb.length > 7000 || d > 30) return
+            val desc = n.contentDescription?.toString() ?: ""
+            val txt = n.text?.toString() ?: ""
+            if (n.isClickable || desc.isNotEmpty() || txt.isNotEmpty()) {
+                val r = Rect()
+                n.getBoundsInScreen(r)
+                sb.append(n.className).append(" | id=").append(n.viewIdResourceName ?: "")
+                    .append(" | desc=").append(desc.take(40))
+                    .append(" | text=").append(txt.take(40))
+                    .append(" | click=").append(n.isClickable)
+                    .append(" | ").append(r.flattenToString()).append('\n')
+            }
+            for (i in 0 until n.childCount) {
+                val c = n.getChild(i) ?: continue
+                walk(c, d + 1)
+            }
+        }
+        if (root != null) walk(root, 0)
+        val pkg = root?.packageName?.toString() ?: "?"
+        getSharedPreferences("vd", Context.MODE_PRIVATE).edit()
+            .putString("last_dump", "app=" + pkg + "\n" + sb.toString())
+            .apply()
     }
 
     private fun say(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -202,10 +235,10 @@ class VideoDetectService : AccessibilityService() {
      */
     private fun autoCopyLink() {
         val root = rootInActiveWindow
-        val share = if (root != null) findClickable(root, shareWords, 40) else null
+        val share = if (root != null) findClickable(root, shareWords, 60) else null
         if (share == null) {
+            dumpScreen(root)
             say("Share বাটন পাওয়া যায়নি — ভিডিওর Share চেপে Video Downloader বেছে নাও")
-            openGrabber()
             return
         }
         say("Share চাপা হয়েছে...")
@@ -229,6 +262,7 @@ class VideoDetectService : AccessibilityService() {
                 } else if (tries < 10) {
                     handler.postDelayed(this, 350)
                 } else {
+                    dumpScreen(r)
                     say("Share শিটে Video Downloader বা Copy link পাওয়া যায়নি — নিজে Video Downloader বেছে নাও")
                 }
             }

@@ -1,10 +1,14 @@
 package com.example.videodownloader
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -80,7 +84,7 @@ fun SettingsTab(prefs: SharedPreferences) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Floating download button", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "গোল বেগুনি বাটনটি ভিডিও দেখার অ্যাপে (YouTube, Facebook, Instagram, TikTok, X, Pinterest, ব্রাউজার) স্ক্রিনের ডান পাশে দেখাবে। ভিডিওর Share → Copy link করে বাটনে চাপলে অ্যাপ না খুলেই ডাউনলোড কিউতে যোগ হবে (ছবির লিংক হলে ছবি ডাউনলোড হবে)। দুটি অনুমতি লাগবে, নিচের স্ট্যাটাস দেখে নিন।",
+                    "গোল বেগুনি বাটনটি ভিডিও চলার সময় দেখা যাবে। ছোট করে চাপলে ওই ভিডিওর লিংক নিয়ে ডাউনলোড কিউতে যোগ হয়, কপিকরা লাগে না। কীপ্রিস করে ধরে টেনে সরানো যায়। বাটন কাজ না করলে ভিডিওর Share চেপে শেয়ার তালিকায় থাকা Video Downloader বেছে নিন, বা নিচের কপি করা স্ক্রিন তথ্য পাঠান। দুটি অনুমতি লাগবে, স্ট্যাটাস দেখুন।",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
@@ -97,10 +101,6 @@ fun SettingsTab(prefs: SharedPreferences) {
                 OutlinedButton(onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }, modifier = Modifier.fillMaxWidth()) { Text("2. Turn on Accessibility service") }
-                Text(
-                    "Accessibility তালিকায় সামনে Video Downloader খুঁজে চালু করুন (হয়তো Installed apps বা Downloaded apps এর ভেতরে)। Android 13+ এ সাইডলোড করা অ্যাপে এটা বন্ধ থাকলে: ফোনের Settings › Apps › Video Downloader › তিন ডট › Allow restricted settings। চালু হলে \"Floating download button চালু হয়েছে\" বার্তা আসবে।",
-                    style = MaterialTheme.typography.bodySmall
-                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("সব অ্যাপে বাটন দেখাও", modifier = Modifier.weight(1f))
                     Switch(checked = bubbleAll, onCheckedChange = { v ->
@@ -108,6 +108,16 @@ fun SettingsTab(prefs: SharedPreferences) {
                         prefs.edit().putBoolean("bubble_all", v).apply()
                     })
                 }
+                OutlinedButton(onClick = {
+                    val d = prefs.getString("last_dump", "") ?: ""
+                    if (d.isBlank()) {
+                        Toast.makeText(ctx, "এখনো কোনো স্ক্রিন তথ্য নেই — আগে ভিডিওর বাটনে চাপো", Toast.LENGTH_LONG).show()
+                    } else {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("screen", d))
+                        Toast.makeText(ctx, "কপি হয়েছে (${d.length} অক্ষর) — সহায়ককে Paste করে পাঠান", Toast.LENGTH_LONG).show()
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Copy last screen info (for fixing the button)") }
             }
         }
 
