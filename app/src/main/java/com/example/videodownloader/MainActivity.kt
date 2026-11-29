@@ -10,23 +10,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
-// ভাসমান বাটন থেকে আসা অটো-ডাউনলোড লিংক এখানে জমা হয়
+// কোনো লিংক বাইরে থেকে এলে এখানে জমা হয়
 object Auto {
     var url by mutableStateOf<String?>(null)
 }
-
-// ---------- Activity ----------
 
 class MainActivity : ComponentActivity() {
     private val notifPerm =
@@ -44,7 +40,19 @@ class MainActivity : ComponentActivity() {
             notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         handleAutoUrl(intent)
-        setContent { AppTheme { MainScreen(prefs) } }
+        setContent {
+            AppTheme {
+                var intro by remember { mutableStateOf(!prefs.getBoolean("intro_done", false)) }
+                if (intro) {
+                    IntroScreen {
+                        prefs.edit().putBoolean("intro_done", true).apply()
+                        intro = false
+                    }
+                } else {
+                    MainScreen(prefs)
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -58,39 +66,26 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-            content = content
-        )
-    }
-}
-
-// ---------- Main screen with tabs ----------
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun MainScreen(prefs: SharedPreferences) {
     var tab by remember { mutableStateOf(0) }
     val active = DownloadManager.activeCount()
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
                     selected = tab == 0, onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.Download, contentDescription = null) },
-                    label = { Text("Download") }
+                    icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                    label = { Text("Home") }
                 )
                 NavigationBarItem(
                     selected = tab == 1, onClick = { tab = 1 },
                     icon = {
                         BadgedBox(badge = { if (active > 0) Badge { Text("$active") } }) {
-                            Icon(Icons.Default.History, contentDescription = null)
+                            Icon(Icons.Default.Download, contentDescription = null)
                         }
                     },
-                    label = { Text("History") }
+                    label = { Text("Downloads") }
                 )
                 NavigationBarItem(
                     selected = tab == 2, onClick = { tab = 2 },
@@ -102,8 +97,8 @@ fun MainScreen(prefs: SharedPreferences) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> DownloadTab(prefs)
-                1 -> HistoryTab(prefs)
+                0 -> HomeTab(prefs) { tab = 1 }
+                1 -> DownloadsTab(prefs)
                 else -> SettingsTab(prefs)
             }
         }
