@@ -43,8 +43,9 @@ class VideoDetectService : AccessibilityService() {
         "com.UCMobile.intl"
     )
 
-    // words on the app's own Share button and on the "Copy link" option of its share sheet
+    // words on the app's own Share button, on our own entry in its share sheet, and on "Copy link"
     private val shareWords = listOf("share", "শেয়ার")
+    private val mineWords = listOf("video downloader")
     private val copyWords = listOf("copy link", "copy", "লিংক কপি", "কপি লিংক", "কপি")
 
     override fun onServiceConnected() {
@@ -98,6 +99,8 @@ class VideoDetectService : AccessibilityService() {
         }
         return null
     }
+
+    private fun say(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     private fun showBubble() {
         if (bubble != null) return
@@ -193,32 +196,40 @@ class VideoDetectService : AccessibilityService() {
     }
 
     /**
-     * Takes the link of the video that is on screen: presses the app's own Share button, then its
-     * "Copy link" option, and then reads the copied link. If the app has no such buttons that can
-     * be found, it falls back to whatever link was copied by hand.
+     * Takes the link of the video that is on screen: presses the app's own Share button, then picks
+     * Video Downloader in the share sheet (or its "Copy link" option). Each step shows a short message
+     * so it is visible where it stops. If nothing can be found it falls back to the copied link.
      */
     private fun autoCopyLink() {
         val root = rootInActiveWindow
         val share = if (root != null) findClickable(root, shareWords, 40) else null
         if (share == null) {
+            say("Share বাটন পাওয়া যায়নি — ভিডিওর Share চেপে Video Downloader বেছে নাও")
             openGrabber()
             return
         }
-        Toast.makeText(this, "ভিডিওর লিংক নেওয়া হচ্ছে...", Toast.LENGTH_SHORT).show()
+        say("Share চাপা হয়েছে...")
         share.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         var tries = 0
         val poll = object : Runnable {
             override fun run() {
                 tries++
                 val r = rootInActiveWindow
+                val mine = if (r != null) findClickable(r, mineWords, 40) else null
+                if (mine != null) {
+                    say("Video Downloader পাওয়া গেছে")
+                    mine.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    return
+                }
                 val copy = if (r != null) findClickable(r, copyWords, 30) else null
                 if (copy != null) {
+                    say("Copy link পাওয়া গেছে")
                     copy.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     handler.postDelayed({ openGrabber() }, 500)
                 } else if (tries < 10) {
                     handler.postDelayed(this, 350)
                 } else {
-                    openGrabber()
+                    say("Share শিটে Video Downloader বা Copy link পাওয়া যায়নি — নিজে Video Downloader বেছে নাও")
                 }
             }
         }
