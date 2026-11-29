@@ -4,15 +4,12 @@ import android.app.Activity
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -21,8 +18,6 @@ fun SettingsTab(prefs: SharedPreferences) {
     var secure by remember { mutableStateOf(prefs.getBoolean("secure", true)) }
     var privDef by remember { mutableStateOf(prefs.getBoolean("priv_default", false)) }
     var folder by remember { mutableStateOf(prefs.getString("folder", "VideoDownloader") ?: "VideoDownloader") }
-    var newPin by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -58,27 +53,8 @@ fun SettingsTab(prefs: SharedPreferences) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
-            value = newPin,
-            onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(8) },
-            label = { Text("নতুন PIN") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Button(onClick = {
-            if (newPin.length >= 4) {
-                savePin(prefs, newPin)
-                newPin = ""
-                msg = "PIN বদলানো হয়েছে"
-            } else {
-                msg = "PIN কমপক্ষে ৪ সংখ্যা"
-            }
-        }) { Text("PIN বদলান") }
-        if (msg.isNotEmpty()) Text(msg)
         Text(
-            "গোপনীয়তা: PIN শুধু হ্যাশ করে ফোনে থাকে। অ্যাপ কোনো অ্যানালিটিক্সে লিংক বা ডেটা পাঠায় না। Private folder এর ফাইল গ্যালারিতে দেখায় না।",
+            "গোপনীয়তা: অ্যাপ কোনো অ্যানালিটিক্সে লিংক বা ডেটা পাঠায় না। Private folder এর ফাইল গ্যালারিতে দেখায় না।",
             style = MaterialTheme.typography.bodySmall
         )
     }
