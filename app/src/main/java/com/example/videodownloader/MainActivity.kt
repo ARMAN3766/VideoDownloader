@@ -18,8 +18,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 
-// কোনো লিংক বাইরে থেকে এলে এখানে জমা হয়
+// A link that comes from outside the app is put here
 object Auto {
     var url by mutableStateOf<String?>(null)
     // bumped every time the app comes to the front, so permission status lines refresh
@@ -34,6 +35,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("vd", Context.MODE_PRIVATE)
         applySecure(this, prefs.getBoolean("secure", true))
+        Accent.idx = prefs.getInt("accent", 0)
+        Lang.bn = prefs.getString("lang", "en") == "bn"
         // loads history + saved queue and resumes any unfinished downloads
         DownloadManager.init(applicationContext)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -76,37 +79,45 @@ class MainActivity : ComponentActivity() {
 fun MainScreen(prefs: SharedPreferences) {
     var tab by remember { mutableStateOf(0) }
     val active = DownloadManager.activeCount()
+    val keep = Color(0xFFB8A9FF)
+    val navColors = NavigationBarItemDefaults.colors(
+        indicatorColor = Accent.primary.copy(alpha = 0.4f),
+        selectedIconColor = Color.White,
+        selectedTextColor = Color.White,
+        unselectedIconColor = keep,
+        unselectedTextColor = keep
+    )
     Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = Color(0xFF140D3A)) {
                 NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
+                    selected = tab == 0, onClick = { tab = 0 }, colors = navColors,
                     icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                    label = { Text("Home") }
+                    label = { Text(tr("Home", "হোম")) }
                 )
                 NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 },
+                    selected = tab == 1, onClick = { tab = 1 }, colors = navColors,
                     icon = {
                         BadgedBox(badge = { if (active > 0) Badge { Text("$active") } }) {
                             Icon(Icons.Default.Download, contentDescription = null)
                         }
                     },
-                    label = { Text("Downloads") }
+                    label = { Text(tr("Downloads", "ডাউনলোড")) }
                 )
                 NavigationBarItem(
-                    selected = tab == 2, onClick = { tab = 2 },
+                    selected = tab == 2, onClick = { tab = 2 }, colors = navColors,
                     icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text("Settings") }
+                    label = { Text(tr("Settings", "সেটিং")) }
                 )
             }
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> HomeTab(prefs) { tab = 1 }
-                1 -> DownloadsTab(prefs)
-                else -> SettingsTab(prefs)
+                0 -> HomeTab(prefs, onViewAll = { tab = 1 }, onSettings = { tab = 2 })
+                1 -> DownloadsTab(prefs, onSettings = { tab = 2 })
+                else -> SettingsTab(prefs, onBack = { tab = 0 })
             }
         }
     }
