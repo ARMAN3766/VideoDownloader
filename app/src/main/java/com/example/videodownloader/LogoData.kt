@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Dp
 
-/** The app logo, small copy of the logo image kept inside the code. */
+/** The app logo: a small copy of the logo image kept inside the code (a drawn logo is used if it cannot be read). */
 object LogoData {
     private val parts = listOf(
         "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAAkFBMVEX+/v/7+cj94CX9yRjj6fTYzLV1zvfqqmOqqK7ugo+hh3FI",
