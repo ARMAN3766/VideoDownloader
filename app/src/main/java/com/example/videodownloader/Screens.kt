@@ -8,7 +8,9 @@ import android.widget.MediaController
 import android.widget.Toast
 import android.widget.VideoView
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -21,13 +23,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -55,38 +64,50 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+
+// ====================== helpers ======================
+
+fun parseSize(s: String): Long {
+    val m = Regex("""([\d.]+)\s?([KMGT]?)i?B""").find(s) ?: return 0L
+    val v = m.groupValues[1].toDoubleOrNull() ?: return 0L
+    val mult = when (m.groupValues[2]) {
+        "K" -> 1024.0
+        "M" -> 1048576.0
+        "G" -> 1073741824.0
+        "T" -> 1099511627776.0
+        else -> 1.0
+    }
+    return (v * mult).toLong()
+}
+
+fun etaFmt(s: String): String {
+    if (s.isBlank()) return "--:--:--"
+    val p = s.split(":").map { it.toIntOrNull() ?: 0 }
+    val sec = p.getOrElse(p.size - 1) { 0 }
+    val min = p.getOrElse(p.size - 2) { 0 }
+    val hr = p.getOrElse(p.size - 3) { 0 }
+    return "%02d:%02d:%02d".format(hr, min, sec)
+}
 
 // ====================== Intro ======================
 
 @Composable
 fun IntroScreen(onStart: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Purple, PurpleDark)))
-    ) {
+    Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(120.dp))
+            AppLogo(150.dp)
         }
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .background(CardBg)
                 .navigationBarsPadding()
                 .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp)) }
-            Spacer(Modifier.height(16.dp))
             Text("All Videos Download", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("One-click Fast Download", style = MaterialTheme.typography.bodyMedium)
+            Text(tr("One-click Fast Download", "এক ক্লিকে দ্রুত ডাউনলোড"), style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(20.dp))
             Button(onClick = onStart, shape = RoundedCornerShape(16.dp)) {
                 Icon(Icons.Default.ArrowForward, contentDescription = "Start")
@@ -108,7 +129,7 @@ private val socials = listOf(
 )
 
 @Composable
-fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
+fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     var dupAsk by remember { mutableStateOf(false) }
@@ -128,12 +149,12 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
         val a = if (Pv.ready) Pv.audio else prefs.getBoolean("default_audio", false)
         DownloadManager.enqueue(u, q, a, Pv.priv, Pv.title, Pv.thumb, folder())
         finish(u)
-        Pv.msg = "Added to Downloads queue"
+        Pv.msg = tr("Added to Downloads queue", "ডাউনলোড কিউতে যোগ হয়েছে")
     }
 
     fun downloadImg() {
         val u = Pv.url.trim()
-        Pv.msg = "Downloading image..."
+        Pv.msg = tr("Downloading image...", "ছবি ডাউনলোড হচ্ছে...")
         appScope.launch {
             val m = withContext(Dispatchers.IO) {
                 try {
@@ -187,13 +208,20 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                .background(Brush.verticalGradient(listOf(Purple, PurpleDark)))
+                .background(Brush.verticalGradient(listOf(Accent.primary, Color(0xFF2A1070))))
                 .statusBarsPadding()
                 .padding(16.dp)
         ) {
             Column {
-                Text("Video Downloader", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Download from any platform instantly", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppLogo(46.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Video Downloader", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(tr("Download from any platform instantly", "যেকোনো প্ল্যাটফর্ম থেকে তাৎক্ষণিক ডাউনলোড"), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White) }
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(
                     Modifier
@@ -210,11 +238,11 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
                         onValueChange = { Pv.url = it.trim() },
                         singleLine = true,
                         textStyle = TextStyle(color = Color.Black, fontSize = 14.sp),
-                        cursorBrush = SolidColor(Purple),
+                        cursorBrush = SolidColor(Accent.primary),
                         modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
                             Box {
-                                if (Pv.url.isEmpty()) Text("Paste your link here or auto-detect", color = Color.Gray, fontSize = 14.sp)
+                                if (Pv.url.isEmpty()) Text(tr("Paste your link here or auto-detect", "লিংক এখানে Paste করুন"), color = Color.Gray, fontSize = 14.sp)
                                 inner()
                             }
                         }
@@ -232,7 +260,7 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
                         Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(Purple)
+                            .background(Accent.primary)
                             .clickable(enabled = Pv.url.isNotBlank()) { startDownload() },
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.Default.Download, contentDescription = "Download", tint = Color.White) }
@@ -240,7 +268,7 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text("Reminder: Respect creators' work and intellectual property rights.", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
                 Spacer(Modifier.height(14.dp))
-                Text("Open Social App to Copy Link", color = Color.White, fontSize = 12.sp)
+                Text(tr("Open Social App to Copy Link", "লিংক কপি করতে সোশ্যাল অ্যাপ খুলুন"), color = Color.White, fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     socials.forEach { s ->
@@ -264,20 +292,20 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
         }
 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (Pv.msg.isNotEmpty()) Text(Pv.msg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+            if (Pv.msg.isNotEmpty()) Text(Pv.msg, color = Accent.primary, style = MaterialTheme.typography.bodyMedium)
 
             if (Pv.busy) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("Searching video...")
+                    Text(tr("Searching video...", "ভিডিও খোঁজা হচ্ছে..."))
                 }
             }
             if (Pv.error.isNotEmpty()) Text(Pv.error, style = MaterialTheme.typography.bodySmall)
 
             if (Pv.ready) {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (Pv.thumb != null) {
                             AsyncImage(
                                 model = Pv.thumb,
@@ -323,11 +351,11 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
             if (Dl.history.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Recently Download", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onViewAll) { Text("View all") }
+                    TextButton(onClick = onViewAll) { Text(tr("View all", "সব দেখুন")) }
                 }
                 Dl.history.take(3).forEach { h ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Thumb(h.thumb)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
@@ -371,140 +399,273 @@ fun HomeTab(prefs: SharedPreferences, onViewAll: () -> Unit) {
     }
 }
 
-// ====================== Downloads ======================
-
-private data class Entry(val time: Long, val task: DlTask?, val item: HItem?)
+// ====================== Downloads (Downloading / Completed / Failed) ======================
 
 @Composable
-fun PillTabs(labels: List<String>, sel: Int, onSel: (Int) -> Unit) {
+fun DCard(content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+        border = BorderStroke(1.dp, Accent.primary.copy(alpha = 0.45f))
+    ) { Box(Modifier.padding(12.dp)) { content() } }
+}
+
+@Composable
+fun Pill(text: String, bg: Color) {
+    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun RoundBtn(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Accent.primary.copy(alpha = 0.25f))
+            .border(1.5.dp, Accent.primary, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+@Composable
+fun Kebab(expanded: Boolean, onToggle: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Box {
+        IconButton(onClick = { onToggle(true) }, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Default.MoreVert, contentDescription = "Options")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onToggle(false) }, content = content)
+    }
+}
+
+@Composable
+fun Banner(startEmoji: String, title: String, sub: String, bg: Color, line: Color, endEmoji: String) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(bg)
+            .border(1.dp, line, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        labels.forEachIndexed { i, l ->
+        Text(startEmoji, fontSize = 28.sp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(sub, style = MaterialTheme.typography.bodySmall)
+        }
+        Text(endEmoji, fontSize = 32.sp)
+    }
+}
+
+@Composable
+fun TabBtn(label: String, icon: ImageVector, count: Int, selected: Boolean, badge: Color, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (selected) Brush.verticalGradient(listOf(Accent.primary, Accent.primary.copy(alpha = 0.6f)))
+                else Brush.verticalGradient(listOf(CardBg, CardBg))
+            )
+            .border(1.dp, Accent.primary.copy(alpha = if (selected) 1f else 0.35f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp)
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = null, tint = Color.White)
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        if (count > 0) {
             Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (i == sel) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    .clickable { onSel(i) }
-                    .padding(vertical = 10.dp),
+                Modifier.align(Alignment.TopEnd).padding(end = 6.dp, top = 0.dp).size(22.dp).clip(CircleShape).background(badge),
                 contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    l,
-                    color = if (i == sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            ) { Text("$count", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
 
 @Composable
-fun DownloadsTab(prefs: SharedPreferences) {
+fun DownloadsTab(prefs: SharedPreferences, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     var play by remember { mutableStateOf<HItem?>(null) }
     var del by remember { mutableStateOf<HItem?>(null) }
-    var menuFor by remember { mutableStateOf<HItem?>(null) }
+    var menuItem by remember { mutableStateOf<HItem?>(null) }
+    var menuTask by remember { mutableStateOf<String?>(null) }
     var cancelAsk by remember { mutableStateOf<DlTask?>(null) }
-    var clearAsk by remember { mutableStateOf(0) }
-    var topMenu by remember { mutableStateOf(false) }
-    val dayFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
-    val timeFmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    var clearAsk by remember { mutableStateOf(false) }
 
     val tasks = DownloadManager.tasks.toList()
-    val entries = (tasks.map { Entry(it.createdAt, it, null) } + Dl.history.map { Entry(it.time, null, it) })
-        .sortedByDescending { it.time }
-    val shown = when (tab) {
-        1 -> entries.filter { it.item != null }
-        2 -> entries.filter { e -> e.task != null && (e.task.status == DlStatus.FAILED || e.task.status == DlStatus.CANCELLED) }
-        else -> entries
-    }
-    val rows = ArrayList<Any>()
-    var last = ""
-    shown.forEach { e ->
-        val d = dayFmt.format(Date(e.time))
-        if (d != last) {
-            rows.add(d)
-            last = d
-        }
-        rows.add(e)
-    }
+    val active = tasks.filter { it.status == DlStatus.WAITING || it.status == DlStatus.DOWNLOADING || it.status == DlStatus.PAUSED }
+    val failed = tasks.filter { it.status == DlStatus.FAILED || it.status == DlStatus.CANCELLED }
+    val green = Color(0xFF1F9D55)
+    val red = Color(0xFFE5484D)
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Downloads", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Box {
-                IconButton(onClick = { topMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
-                DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
-                    DropdownMenuItem(text = { Text("Clear history") }, onClick = { topMenu = false; clearAsk = 1 })
-                    DropdownMenuItem(text = { Text("Clear + delete files") }, onClick = { topMenu = false; clearAsk = 2 })
-                }
+            AppLogo(52.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Video Downloader", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Download • Watch • Enjoy", style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TabBtn(tr("Downloading", "ডাউনলোডিং"), Icons.Default.Download, active.size, tab == 0, red, Modifier.weight(1f)) { tab = 0 }
+            TabBtn(tr("Completed", "সম্পন্ন"), Icons.Default.CheckCircle, Dl.history.size, tab == 1, red, Modifier.weight(1f)) { tab = 1 }
+            TabBtn(tr("Failed", "ব্যর্থ"), Icons.Default.Warning, failed.size, tab == 2, red, Modifier.weight(1f)) { tab = 2 }
+        }
+        Spacer(Modifier.height(12.dp))
+        when (tab) {
+            0 -> if (active.isEmpty()) {
+                Banner("⚡", tr("No active downloads", "কোনো চলমান ডাউনলোড নেই"), tr("Paste a link on Home to start.", "Home এ লিংক Paste করে শুরু করুন।"), Accent.primary.copy(alpha = 0.18f), Accent.primary, "🚀")
+            } else {
+                Banner("⚡", tr("Downloading... ${active.size} Files", "ডাউনলোড হচ্ছে... ${active.size} টি ফাইল"), tr("Please wait, it will be completed soon.", "অপেক্ষা করুন, শীঘ্রই শেষ হবে।"), Accent.primary.copy(alpha = 0.18f), Accent.primary, "🚀")
+            }
+            1 -> if (Dl.history.isEmpty()) {
+                Banner("📂", tr("No completed downloads yet", "এখনো কোনো ডাউনলোড সম্পন্ন হয়নি"), "", Accent.primary.copy(alpha = 0.18f), Accent.primary, "")
+            } else {
+                Banner("✅", tr("Download Complete!", "ডাউনলোড সম্পন্ন!"), tr("Your files are ready to watch.", "আপনার ফাইল দেখার জন্য প্রস্তুত।"), green.copy(alpha = 0.22f), green, "🎉")
+            }
+            else -> if (failed.isEmpty()) {
+                Banner("👍", tr("No failed downloads", "কোনো ব্যর্থ ডাউনলোড নেই"), "", Accent.primary.copy(alpha = 0.18f), Accent.primary, "")
+            } else {
+                Banner("⚠️", tr("${failed.size} download(s) did not finish", "${failed.size} টি ডাউনলোড সম্পন্ন হয়নি"), tr("Tap retry to try again.", "আবার চেষ্টা করতে Retry চাপুন।"), red.copy(alpha = 0.2f), red, "")
             }
         }
-        Spacer(Modifier.height(8.dp))
-        PillTabs(listOf("All", "Complete", "Failed"), tab) { tab = it }
-        Spacer(Modifier.height(8.dp))
-        if (shown.isEmpty()) Text("কিছু নেই", modifier = Modifier.padding(top = 16.dp))
+        Spacer(Modifier.height(6.dp))
 
         LazyColumn(Modifier.weight(1f)) {
-            items(rows) { r ->
-                if (r is String) {
-                    Text(r, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
-                } else if (r is Entry) {
-                    if (r.task != null) {
-                        val t = r.task
-                        TaskCard(
-                            t = t,
-                            onCancel = { cancelAsk = t },
-                            onRetry = { DownloadManager.retry(t.id) },
-                            onRemove = { DownloadManager.remove(t.id) }
-                        )
-                    } else if (r.item != null) {
-                        val h = r.item
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp)) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Thumb(h.thumb)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(h.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        listOf(fmtBytes(h.size), qLabel(h.quality, h.audio), timeFmt.format(Date(h.time)), if (h.priv) "Private" else "")
-                                            .filter { it.isNotEmpty() }.joinToString(" • "),
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Box {
-                                    IconButton(onClick = { menuFor = h }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
-                                    DropdownMenu(expanded = menuFor == h, onDismissRequest = { menuFor = null }) {
-                                        DropdownMenuItem(text = { Text("Play") }, onClick = { menuFor = null; play = h })
-                                        DropdownMenuItem(text = { Text("Share") }, onClick = { menuFor = null; shareItem(ctx, h) })
-                                        DropdownMenuItem(text = { Text("Download again") }, onClick = {
-                                            menuFor = null
-                                            val folder = (prefs.getString("folder", "VideoDownloader") ?: "VideoDownloader").ifBlank { "VideoDownloader" }
-                                            DownloadManager.enqueue(h.url, h.quality, h.audio, h.priv, h.title, h.thumb, folder)
-                                            tab = 0
-                                        })
-                                        DropdownMenuItem(
-                                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                            onClick = { menuFor = null; del = h }
-                                        )
+            when (tab) {
+                0 -> items(active, key = { it.id }) { t ->
+                    val p by animateFloatAsState(targetValue = t.progress.coerceIn(0f, 1f), label = "p")
+                    val total = parseSize(t.size)
+                    val sizeLine = if (total > 0) fmtBytes((total * t.progress).toLong()) + " / " + fmtBytes(total) else t.size
+                    val statusName = when {
+                        t.userPaused -> "Paused"
+                        t.status == DlStatus.WAITING -> "Waiting"
+                        t.status == DlStatus.PAUSED -> "Retrying"
+                        else -> "Downloading"
+                    }
+                    DCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Thumb(t.thumb)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(t.title.ifBlank { t.url }, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                                    Kebab(menuTask == t.id, { menuTask = if (it) t.id else null }) {
+                                        if (t.userPaused) DropdownMenuItem(text = { Text("Resume") }, onClick = { menuTask = null; DownloadManager.resume(t.id) })
+                                        else DropdownMenuItem(text = { Text("Pause") }, onClick = { menuTask = null; DownloadManager.pause(t.id) })
+                                        DropdownMenuItem(text = { Text("Cancel", color = MaterialTheme.colorScheme.error) }, onClick = { menuTask = null; cancelAsk = t })
                                     }
+                                }
+                                Text(
+                                    if (t.status == DlStatus.DOWNLOADING && !t.userPaused) sizeLine
+                                    else statusName + (if (sizeLine.isNotEmpty()) " • $sizeLine" else ""),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LinearProgressIndicator(progress = p, modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Pill("${(p * 100).toInt()}%", Accent.primary.copy(alpha = 0.4f))
+                                    Spacer(Modifier.width(6.dp))
+                                    RoundBtn(onClick = { if (t.userPaused) DownloadManager.resume(t.id) else DownloadManager.pause(t.id) }) {
+                                        Icon(if (t.userPaused) Icons.Default.PlayArrow else Icons.Default.Pause, contentDescription = "Pause or resume")
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                if (t.status == DlStatus.DOWNLOADING && !t.userPaused) {
+                                    Text("⚡ " + (t.speed.ifBlank { "--" }) + "   |   ⏱ " + etaFmt(t.eta), style = MaterialTheme.typography.bodySmall)
+                                } else if (t.error.isNotBlank()) {
+                                    Text(t.error, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                     }
                 }
+                1 -> items(Dl.history) { h ->
+                    DCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Thumb(h.thumb)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(h.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                                    Kebab(menuItem == h, { menuItem = if (it) h else null }) {
+                                        DropdownMenuItem(text = { Text("Download again") }, onClick = {
+                                            menuItem = null
+                                            val folder = (prefs.getString("folder", "VideoDownloader") ?: "VideoDownloader").ifBlank { "VideoDownloader" }
+                                            DownloadManager.enqueue(h.url, h.quality, h.audio, h.priv, h.title, h.thumb, folder)
+                                            tab = 0
+                                        })
+                                        DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menuItem = null; del = h })
+                                    }
+                                }
+                                Text(
+                                    listOf(fmtBytes(h.size), qLabel(h.quality, h.audio), if (h.priv) "Private" else "").filter { it.isNotEmpty() }.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Pill("✔ Completed", green)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                RoundBtn(onClick = { play = h }) { Icon(Icons.Default.PlayArrow, contentDescription = "Play") }
+                                Text("Play", fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                RoundBtn(onClick = { shareItem(ctx, h) }) { Icon(Icons.Default.Share, contentDescription = "Share") }
+                                Text("Share", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                else -> items(failed, key = { it.id }) { t ->
+                    DCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Thumb(t.thumb)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title.ifBlank { t.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(4.dp))
+                                Pill(if (t.status == DlStatus.CANCELLED) "Cancelled" else "Failed", red)
+                                if (t.error.isNotBlank()) Text(t.error, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                RoundBtn(onClick = { DownloadManager.retry(t.id) }) { Icon(Icons.Default.Refresh, contentDescription = "Retry") }
+                                Text("Retry", fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                RoundBtn(onClick = { DownloadManager.remove(t.id) }) { Icon(Icons.Default.Delete, contentDescription = "Remove") }
+                                Text("Remove", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (tab == 1 && Dl.history.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = { clearAsk = true },
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Clear All", "সব মুছুন"))
             }
         }
     }
@@ -526,23 +687,27 @@ fun DownloadsTab(prefs: SharedPreferences) {
         )
     }
 
-    if (clearAsk != 0) {
-        val withFiles = clearAsk == 2
+    if (clearAsk) {
         AlertDialog(
-            onDismissRequest = { clearAsk = 0 },
-            title = { Text(if (withFiles) "ফাইলসহ মুছবে?" else "হিস্টরি মুছবে?") },
-            text = {
-                Text(if (withFiles) "তালিকা এবং ডাউনলোড করা সব ফাইল ফোন থেকে মুছে যাবে।" else "শুধু তালিকা মুছবে, ফাইল ফোনে থাকবে।")
-            },
+            onDismissRequest = { clearAsk = false },
+            title = { Text("হিস্টরি মুছবেন?") },
+            text = { Text("শুধু তালিকা মুছলে ফাইল ফোনে থাকবে। ফাইলসহ মুছলে ডাউনলোড করা ফাইলও ফোন থেকে মুছে যাবে।") },
             confirmButton = {
-                TextButton(onClick = {
-                    if (withFiles) Dl.history.forEach { deleteItemFile(ctx, it) }
-                    Dl.history = emptyList()
-                    saveHistory(prefs, emptyList())
-                    clearAsk = 0
-                }) { Text("হ্যাঁ, মুছুন", color = MaterialTheme.colorScheme.error) }
+                Row {
+                    TextButton(onClick = {
+                        Dl.history = emptyList()
+                        saveHistory(prefs, emptyList())
+                        clearAsk = false
+                    }) { Text("শুধু তালিকা") }
+                    TextButton(onClick = {
+                        Dl.history.forEach { deleteItemFile(ctx, it) }
+                        Dl.history = emptyList()
+                        saveHistory(prefs, emptyList())
+                        clearAsk = false
+                    }) { Text("ফাইলসহ", color = MaterialTheme.colorScheme.error) }
+                }
             },
-            dismissButton = { TextButton(onClick = { clearAsk = 0 }) { Text("বাতিল") } }
+            dismissButton = { TextButton(onClick = { clearAsk = false }) { Text("বাতিল") } }
         )
     }
 
@@ -577,9 +742,9 @@ fun DownloadsTab(prefs: SharedPreferences) {
 fun Thumb(url: String?) {
     Box(
         Modifier
-            .size(96.dp, 64.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .size(88.dp, 88.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF2A1F66))
     ) {
         if (!url.isNullOrBlank()) {
             AsyncImage(
@@ -588,70 +753,6 @@ fun Thumb(url: String?) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-        }
-    }
-}
-
-/** Circular progress tied to the real download percentage. */
-@Composable
-fun RingProgress(progress: Float) {
-    val p by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), label = "ring")
-    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(progress = p, modifier = Modifier.fillMaxSize(), strokeWidth = 4.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(13.dp))
-            Text("${(p * 100).toInt()}%", fontSize = 9.sp)
-        }
-    }
-}
-
-@Composable
-fun TaskCard(t: DlTask, onCancel: () -> Unit, onRetry: () -> Unit, onRemove: () -> Unit) {
-    val statusName = when (t.status) {
-        DlStatus.WAITING -> "Waiting"
-        DlStatus.DOWNLOADING -> "Downloading"
-        DlStatus.PAUSED -> "Paused"
-        DlStatus.COMPLETED -> "Completed"
-        DlStatus.FAILED -> "Failed"
-        DlStatus.CANCELLED -> "Cancelled"
-    }
-    val line = buildList {
-        add(statusName)
-        if (t.status == DlStatus.DOWNLOADING) {
-            if (t.speed.isNotEmpty()) add(t.speed)
-            if (t.eta.isNotEmpty()) add("ETA ${t.eta}")
-        }
-    }.joinToString(" • ")
-    val active = t.status == DlStatus.WAITING || t.status == DlStatus.DOWNLOADING || t.status == DlStatus.PAUSED
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Thumb(t.thumb)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t.title.ifBlank { t.url }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    listOf(qLabel(t.quality, t.audio), t.size).filter { it.isNotEmpty() }.joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (t.status == DlStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
-                if (t.error.isNotBlank() && (t.status == DlStatus.FAILED || t.status == DlStatus.PAUSED)) {
-                    Text(t.error, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (active) {
-                    RingProgress(t.progress)
-                    IconButton(onClick = onCancel) { Icon(Icons.Default.Close, contentDescription = "Cancel") }
-                } else {
-                    IconButton(onClick = onRetry) { Icon(Icons.Default.Refresh, contentDescription = "Retry") }
-                    IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Remove") }
-                }
-            }
         }
     }
 }
