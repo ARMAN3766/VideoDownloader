@@ -58,12 +58,15 @@ class VideoDetectService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                val prefs = getSharedPreferences("vd", Context.MODE_PRIVATE)
+                // the Floating Download Button switch in Settings
+                if (!prefs.getBoolean("bubble_enabled", true)) { hideBubble(); return }
                 if (!Settings.canDrawOverlays(this)) { hideBubble(); return }
                 val root = rootInActiveWindow ?: return
                 val pkg = root.packageName?.toString() ?: return
                 if (pkg == packageName) { hideBubble(); return }
                 if (pkg == "com.android.systemui") return
-                val all = getSharedPreferences("vd", Context.MODE_PRIVATE).getBoolean("bubble_all", false)
+                val all = prefs.getBoolean("bubble_all", false)
                 val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 val playing = pkg in knownApps && audio.isMusicActive
                 if (all || playing || findVideoNode(root)) showBubble() else hideBubble()
@@ -105,7 +108,7 @@ class VideoDetectService : AccessibilityService() {
         return null
     }
 
-    /** Lists what is on the screen so a missing button can be diagnosed (Settings > copy screen info). */
+    /** Lists what is on the screen so a missing button can be diagnosed (Settings > Other Settings > copy screen info). */
     private fun dumpScreen(root: AccessibilityNodeInfo?) {
         val sb = StringBuilder()
         fun walk(n: AccessibilityNodeInfo, d: Int) {
