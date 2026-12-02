@@ -50,7 +50,8 @@ data class DlTask(
     val eta: String = "",
     val size: String = "",
     val retries: Int = 0,
-    val error: String = ""
+    val error: String = "",
+    val userPaused: Boolean = false
 )
 
 /**
@@ -85,8 +86,14 @@ object DownloadManager {
         pump()
     }
 
+    /** Everything that is in the Downloading list (queued, running, paused). */
     fun activeCount(): Int = tasks.count {
         it.status == DlStatus.WAITING || it.status == DlStatus.DOWNLOADING || it.status == DlStatus.PAUSED
+    }
+
+    /** Tasks that actually need the background service (a download paused by the user does not). */
+    fun runningCount(): Int = tasks.count {
+        it.status == DlStatus.WAITING || it.status == DlStatus.DOWNLOADING || (it.status == DlStatus.PAUSED && !it.userPaused)
     }
 
     fun isDuplicate(url: String): Boolean {
@@ -105,11 +112,34 @@ object DownloadManager {
         pump()
     }
 
+    /** Stops one download but keeps what was already downloaded, so Resume continues from there. */
+    fun pause(id: String) {
+        val t = tasks.firstOrNull { it.id == id } ?: return
+        if (t.userPaused || (t.status != DlStatus.DOWNLOADING && t.status != DlStatus.WAITING && t.status != DlStatus.PAUSED)) return
+        cancelled.add(id)
+        jobs[id]?.cancel()
+        setT(id) { it.copy(status = DlStatus.PAUSED, userPaused = true, speed = "", eta = "", error = "") }
+        persist()
+        Thread {
+            try { YoutubeDL.getInstance().destroyProcessById(id) } catch (_: Throwable) {}
+        }.start()
+        pump()
+    }
+
+    fun resume(id: String) {
+        val t = tasks.firstOrNull { it.id == id } ?: return
+        if (!t.userPaused) return
+        cancelled.remove(id)
+        setT(id) { it.copy(status = DlStatus.WAITING, userPaused = false, error = "") }
+        persist()
+        pump()
+    }
+
     fun cancel(id: String) {
         if (tasks.none { it.id == id }) return
         cancelled.add(id)
         jobs[id]?.cancel()
-        setT(id) { it.copy(status = DlStatus.CANCELLED, speed = "", eta = "", progress = 0f, error = "") }
+        setT(id) { it.copy(status = DlStatus.CANCELLED, userPaused = false, speed = "", eta = "", progress = 0f, error = "") }
         persist()
         Thread {
             try { YoutubeDL.getInstance().destroyProcessById(id) } catch (_: Throwable) {}
@@ -341,7 +371,7 @@ object DownloadManager {
                     put("quality", t.quality); put("audio", t.audio); put("priv", t.priv)
                     put("folder", t.folder); put("createdAt", t.createdAt); put("status", t.status.name)
                     put("progress", t.progress.toDouble()); put("size", t.size)
-                    put("retries", t.retries); put("error", t.error)
+                    put("retries", t.retries); put("error", t.error); put("userPaused", t.userPaused)
                 })
             }
             prefs.edit().putString("tasks", arr.toString()).apply()
@@ -356,8 +386,13 @@ object DownloadManager {
                 val o = arr.getJSONObject(i)
                 val st = runCatching { DlStatus.valueOf(o.optString("status")) }.getOrDefault(DlStatus.WAITING)
                 if (st == DlStatus.COMPLETED) continue
-                // an interrupted download goes back to the queue and resumes
-                val fixed = if (st == DlStatus.DOWNLOADING || st == DlStatus.PAUSED) DlStatus.WAITING else st
+                val up = o.optBoolean("userPaused", false)
+                // an interrupted download goes back to the queue and resumes; one paused by the user stays paused
+                val fixed = when {
+                    st == DlStatus.PAUSED && up -> DlStatus.PAUSED
+                    st == DlStatus.DOWNLOADING || st == DlStatus.PAUSED -> DlStatus.WAITING
+                    else -> st
+                }
                 tasks.add(
                     DlTask(
                         id = o.optString("id"), url = o.optString("url"), title = o.optString("title"),
@@ -366,7 +401,7 @@ object DownloadManager {
                         priv = o.optBoolean("priv"), folder = o.optString("folder", "VideoDownloader"),
                         createdAt = o.optLong("createdAt"), status = fixed,
                         progress = o.optDouble("progress", 0.0).toFloat(), size = o.optString("size"),
-                        retries = 0, error = o.optString("error")
+                        retries = 0, error = o.optString("error"), userPaused = up && fixed == DlStatus.PAUSED
                     )
                 )
             }
@@ -391,7 +426,7 @@ class DownloadService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (DownloadManager.activeCount() == 0) stopSelf()
+        if (DownloadManager.runningCount() == 0) stopSelf()
         return START_STICKY
     }
 
@@ -408,7 +443,7 @@ class DownloadService : Service() {
 
         fun build(ctx: Context): Notification {
             val act = DownloadManager.tasks.filter {
-                it.status == DlStatus.WAITING || it.status == DlStatus.DOWNLOADING || it.status == DlStatus.PAUSED
+                it.status == DlStatus.WAITING || it.status == DlStatus.DOWNLOADING || (it.status == DlStatus.PAUSED && !it.userPaused)
             }
             val cur = act.firstOrNull { it.status == DlStatus.DOWNLOADING } ?: act.firstOrNull()
             val open = Intent(ctx, MainActivity::class.java)
@@ -428,7 +463,7 @@ class DownloadService : Service() {
         }
 
         fun sync(ctx: Context) {
-            if (DownloadManager.activeCount() > 0) {
+            if (DownloadManager.runningCount() > 0) {
                 try {
                     ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
                 } catch (_: Throwable) {
@@ -439,15 +474,17 @@ class DownloadService : Service() {
         }
 
         fun update(ctx: Context) {
-            if (DownloadManager.activeCount() == 0) return
+            if (DownloadManager.runningCount() == 0) return
             try {
                 (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID, build(ctx))
             } catch (_: Throwable) {
             }
         }
 
+        /** Finished / failed notification. Turned off by the Notifications switch in Settings. */
         fun notifyDone(ctx: Context, title: String, ok: Boolean) {
             try {
+                if (!ctx.getSharedPreferences("vd", Context.MODE_PRIVATE).getBoolean("notif", true)) return
                 ensureChannel(ctx)
                 val open = Intent(ctx, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
