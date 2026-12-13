@@ -31,6 +31,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Where "Rate Us" opens. Change this to the page of your app store when you have one for ratings.
 private const val RATE_URL = "https://github.com/ARMAN3766/ARMAN-APP-STORE"
@@ -106,6 +110,8 @@ fun SettingsTab(prefs: SharedPreferences, onBack: () -> Unit) {
     var showInfo by remember { mutableStateOf(false) }
     var showFolder by remember { mutableStateOf(false) }
     var langMenu by remember { mutableStateOf(false) }
+    var engineMsg by remember { mutableStateOf("") }
+    var engineBusy by remember { mutableStateOf(false) }
 
     var defQuality by remember(resetKey) { mutableStateOf(prefs.getInt("default_quality", 720)) }
     var defAudio by remember(resetKey) { mutableStateOf(prefs.getBoolean("default_audio", false)) }
@@ -237,6 +243,31 @@ fun SettingsTab(prefs: SharedPreferences, onBack: () -> Unit) {
             SwitchRow("🔔", "Notifications", tr("Show download notifications", "ডাউনলোড নোটিফিকেশন দেখান"), notif) { v ->
                 notif = v
                 prefs.edit().putBoolean("notif", v).apply()
+            }
+
+            SRow("🔧", tr("Update download engine", "ডাউনলোড ইঞ্জিন আপডেট"),
+                if (engineMsg.isNotEmpty()) engineMsg else tr("Fixes sites that stopped downloading. Needs internet.", "যে সাইটের ভিডিও ডাউনলোড হচ্ছে না সেটা ঠিক করে। ইন্টারনেট লাগবে।"),
+                onClick = {
+                    if (!engineBusy) {
+                        engineBusy = true
+                        engineMsg = tr("Updating...", "আপডেট হচ্ছে...")
+                        appScope.launch {
+                            val msg = withContext(Dispatchers.IO) {
+                                try {
+                                    val st = YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext, YoutubeDL.UpdateChannel.NIGHTLY)
+                                    "Result: " + (st?.name ?: "DONE")
+                                } catch (e: Throwable) {
+                                    "Failed: " + (e.message ?: "unknown").take(120)
+                                }
+                            }
+                            engineMsg = msg
+                            engineBusy = false
+                        }
+                    }
+                }
+            ) {
+                if (engineBusy) CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                else Text("›", fontSize = 26.sp)
             }
 
             SRow("⚙️", "Other Settings", tr("More options and preferences", "আরও অপশন"), onClick = { page = 1 }) { Text("›", fontSize = 26.sp) }
